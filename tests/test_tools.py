@@ -4,8 +4,8 @@ import typing
 
 import pytest
 
-from needle import tool, Field
-from needle.agent.tools import build_schema, pydantic_schema, _is_pydantic_model
+from cactus import tool, Field
+from cactus.agent.tools import build_schema, pydantic_schema, _is_pydantic_model
 
 pep604 = pytest.mark.skipif(sys.version_info < (3, 10),
                             reason="PEP 604 unions need Python 3.10+")
@@ -17,7 +17,7 @@ def test_basic_schema_types_and_required():
         "Add two numbers."
         return a + b
 
-    schema = add._needle_tool
+    schema = add._cactus_tool
     assert schema["name"] == "add"
     assert schema["description"] == "Add two numbers."
     assert schema["parameters"]["properties"]["a"] == {"type": "integer"}
@@ -197,7 +197,7 @@ def test_tool_decorator_preserves_callable():
         return "hi " + name
 
     assert greet("bob") == "hi bob"
-    assert greet._needle_tool["name"] == "greet"
+    assert greet._cactus_tool["name"] == "greet"
 
 
 def test_numeric_literal_and_int_enum_schema():
@@ -237,3 +237,27 @@ def test_annotated_pep604_optional_is_not_required():
         pass
 
     assert build_schema(f)["parameters"]["required"] == ["city"]
+
+
+def test_model_arguments_keep_their_defs_on_the_tool_parameters():
+    import pydantic
+
+    class Address(pydantic.BaseModel):
+        city: str
+
+    class Customer(pydantic.BaseModel):
+        name: str
+        address: Address
+
+    def register(customer: Customer, backup: typing.Optional[typing.List[Customer]] = None,
+                 definitions: dict = None):
+        "Register a customer."
+
+    parameters = build_schema(register)["parameters"]
+    customer = parameters["properties"]["customer"]
+
+    assert customer["properties"]["address"] == {"$ref": "#/$defs/Address"}
+    assert "$defs" not in customer
+    assert "$defs" not in parameters["properties"]["backup"]["items"]
+    assert parameters["$defs"]["Address"]["properties"]["city"]["type"] == "string"
+    assert parameters["properties"]["definitions"] == {"type": "object"}
